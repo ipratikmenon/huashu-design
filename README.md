@@ -60,9 +60,13 @@ Result returned to AI → one-line natural language response
 
 ```
 typiros/
-├── PRD.md          # Full Product Requirements Document
+├── PRD.md          # Full Product Requirements Document (v1.2)
+├── plans.md        # Detailed planning + working agreement
+├── tasks.md        # Work item tracker
+├── progress.md     # Session-by-session log
+├── what-ifs.md     # Speculative feature backlog (What-If Protocol, PRD §19.8)
 ├── kernel/         # OS / ROM layer (Phase 4 — custom AOSP-based ROM)
-├── shell/          # Chat-window UI shell (Phase 1 — Linux app)
+├── shell/          # Chat-window shell — runnable Phase 1 prototype (Python)
 ├── bridge/         # Bridge Layer — routing, opacity, error translation
 └── agents/         # Managed Agent definitions (Tier 2 cloud backends)
     ├── communication.yaml

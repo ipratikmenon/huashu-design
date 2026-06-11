@@ -2,7 +2,7 @@
 
 ### AI-Native Conversational Mobile Operating System
 
-**Version 1.1 | Confidential**
+**Version 1.2 | Confidential**
 
 -----
 
@@ -26,6 +26,7 @@
 1. [Build Phases](#16-build-phases)
 1. [Open Problems](#17-open-problems)
 1. [ant / Managed Agents Integration](#18-ant--managed-agents-integration)
+1. [Distraction-Free Typing-First Addendum (v1.2)](#19-distraction-free-typing-first-addendum-v12)
 
 -----
 
@@ -819,5 +820,67 @@ For a typical typirOS usage pattern (80% Tier 1, 20% Tier 2 with short sessions)
 
 -----
 
-*typirOS PRD v1.1 — Confidential*
+## 19. Distraction-Free Typing-First Addendum (v1.2)
+
+typirOS is a **distraction-free, typing-first** operating system. Voice remains supported, but typed input is the primary interaction model. This addendum amends earlier sections where they leaned voice-first or push-interrupt-first.
+
+### 19.1 Notification Model — Pull, Not Push *(amends §9)*
+
+The frosted-glass interrupt cards in §9 are demoted from default to opt-in. The default state is **Quiet**:
+
+- Incoming messages and non-urgent notifications **queue silently**. No cards, no sounds, no badges per app.
+- A single subtle indicator (`•3`) appears in the status bar — the only signal that anything is waiting.
+- The user pulls: typing “what did I miss” or `/missed` surfaces a batched digest.
+- **Digest mode:** low-priority notifications are summarised into periodic digests (user-configurable cadence) instead of appearing individually.
+- **Exception — true interrupts only:** incoming calls and explicitly starred contacts may still surface a card. Everything else waits.
+
+### 19.2 Focus Sessions
+
+A first-class OS primitive: `focus 90 minutes on writing`.
+
+- During a Focus Session, the OS suppresses all queues from surfacing, auto-replies if configured, and only processes commands related to the stated goal (best-effort intent matching).
+- Ending early requires a deliberate typed command — friction by design.
+- Session summary on exit: what was held back, in one digest.
+
+### 19.3 Typed Power Paths *(amends §4, §10)*
+
+- **Slash commands** as zero-ambiguity fast paths alongside natural language: `/call lena`, `/remind 11pm sleep`, `/dnd on`. Same grammar, guaranteed parse, no AI round-trip.
+- **Macros / aliases:** user-defined shorthand expanding to one or more actions. “gm” → weather + today’s calendar + reminders digest. Defined conversationally (“when I type gm, show me…”).
+- **Multi-line compose & edit-before-send:** typing errors are more common than voice misrecognition; the draft is always editable before dispatch, and the last sent command is recallable for edit (`↑` convention).
+
+### 19.4 Visual Minimalism *(amends §8)*
+
+- Default responses are **text-only summaries**. Inline cards and overlays render only on explicit request (“show me”).
+- No decorative animation, no sound effects in the core loop. Grayscale-first, e-ink-friendly aesthetic.
+- Typography is the interface: hierarchy via weight and spacing, not color and chrome.
+
+### 19.5 Voice as Accessibility Layer *(amends §14)*
+
+- Voice input remains fully functional but is repositioned as an accessibility and hands-busy layer, not the primary path.
+- §14 Adaptive mode inverts its defaults: keyboard is primary in all contexts except driving.
+- Phase 1 ships keyboard-only; voice lands in Phase 3.
+
+### 19.6 Physical Keyboard as First-Class Citizen
+
+- Bluetooth/USB HID keyboards are first-class input devices with full shortcut support.
+- The OS grammar and slash commands are designed to be fully drivable from a hardware keyboard — relevant for an eventual BlackBerry-style form factor (feeds Phase 5 hardware PRD).
+
+### 19.7 Architectural Consequences
+
+- Typed input is clean text — no ASR noise. Tier 1 local parse rates rise, grammar normalisation simplifies, and the <500ms target becomes beatable more often.
+- The Tier 1 grammar engine gains a **deterministic pre-parser**: slash commands and exact grammar matches bypass the model entirely (0ms inference).
+- Notification queueing becomes a Bridge Layer responsibility: containers and native APIs deliver into the queue; nothing surfaces without a pull or a true-interrupt flag.
+
+### 19.8 The What-If Protocol
+
+typirOS development runs a continuous speculative-design loop:
+
+- Every working session, agents ask **“what if?”** about the current build and log candidate features to `what-ifs.md` with a rationale and a phase estimate.
+- What-ifs are triaged into `tasks.md` (accepted), kept (parked), or closed (rejected with reason).
+- Accepted what-ifs that change product behavior get folded into the PRD as numbered addenda.
+- This section itself is the first output of the protocol.
+
+-----
+
+*typirOS PRD v1.2 — Confidential*
 *“If the user has to think about how the phone is doing it, the OS has failed.”*
