@@ -9,6 +9,15 @@ Format: `WIF-NNN · status · phase estimate · one-line rationale`
 
 ## Open / Parked
 
+- **WIF-010 · parked · P2** — What if a pending prompt ("What should it
+  say?", "Which one?") had an escape hatch? Today, once the OS asks a
+  follow-up question, the *next* line typed is consumed literally as the
+  answer — even if it's actually a new command (e.g. defining a macro right
+  after "message him back" gets sent as the message body). A reserved
+  word/prefix (`nevermind`, `/cancel`) — or recognising clearly-different
+  grammar shapes (macro definitions, slash commands) as an implicit cancel —
+  would let the user redirect without an accidental send. Surfaced directly
+  by M2 testing (PRD §11/§19.3 pending-slot flow).
 - **WIF-005 · parked · P3** — What if the OS learned macros automatically?
   Detect repeated command sequences ("weather" then "calendar" every morning)
   and offer: "You do this daily — want 'gm' to do both?" Compounds intelligence

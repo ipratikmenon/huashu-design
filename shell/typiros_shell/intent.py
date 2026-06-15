@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from . import contacts
 from .contacts import Contact
-from .memory import Pending
+from .memory import Pending, SessionMemory
 
 
 @dataclass
@@ -36,7 +36,23 @@ class Quit:
     pass
 
 
-Result = ToolCall | Clarify | Say | Quit
+@dataclass
+class Correction:
+    """'no, secondary' / 'whatsapp' — redo the last action with a new
+    sim/channel (PRD §11)."""
+
+    value: str
+
+
+@dataclass
+class MacroDefine:
+    """'when i type gm, ...' — define a typed macro (PRD §19.3)."""
+
+    name: str
+    commands: list[str]
+
+
+Result = ToolCall | Clarify | Say | Quit | Correction | MacroDefine
 
 HELP = """typirOS — type what you want done. Examples:
   call lena                          message philip sharma running late
@@ -44,7 +60,9 @@ HELP = """typirOS — type what you want done. Examples:
   set brightness to low              turn off wifi
   remind me to call mom at 6pm       set a timer for 10 minutes
   end call                           what did i miss
-Slash fast paths: /call /msg /missed /help /quit"""
+  call him back                      no, secondary  (corrects last action)
+  when i type gm, turn off dnd and what did i miss   (define a macro)
+Slash fast paths: /call /msg /missed /help /quit /again"""
 
 SLASH_ALIASES = {
     "/call": "call",
@@ -54,9 +72,11 @@ SLASH_ALIASES = {
 }
 
 TIME_RE = r"(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|noon|midnight)"
+SIMS = ("primary", "secondary")
+CHANNELS = ("whatsapp", "sms", "telegram", "signal", "email")
 
 
-def parse(raw: str) -> Result:
+def parse(raw: str, memory: SessionMemory) -> Result:
     text = raw.strip()
     if not text:
         return Say("")
@@ -71,6 +91,20 @@ def parse(raw: str) -> Result:
     if first in SLASH_ALIASES:
         low = f"{SLASH_ALIASES[first]} {rest}".strip()
 
+    # --- corrections: "no, secondary" / "whatsapp" (PRD §11, §19.3) ---
+    if m := re.fullmatch(rf"(?:no[,]?\s+)?({'|'.join(SIMS + CHANNELS)})", low):
+        return Correction(m.group(1))
+
+    # --- macro definition (PRD §19.3) ---
+    if m := re.match(r"when i type (\S+?)[,]?\s+(?:do\s+|show me\s+)?(.+)", low):
+        name = m.group(1)
+        commands = [
+            c.strip()
+            for c in re.split(r"\s*,\s*|\s+and then\s+|\s+and\s+|\s+then\s+", m.group(2))
+            if c.strip()
+        ]
+        return MacroDefine(name, commands)
+
     # --- pull the queue (PRD §19.1) ---
     if re.fullmatch(r"(what did i miss\??|anything new\??|missed)", low):
         return ToolCall("show_missed", {})
@@ -79,11 +113,15 @@ def parse(raw: str) -> Result:
     if re.fullmatch(r"(end( the)? call|hang up)", low):
         return ToolCall("end_call", {})
 
+    # --- "call him back" / "message her back" — pronoun resolution (PRD §13) ---
+    if m := re.fullmatch(r"(call|message|text|sms)\s+(him|her|them)(?:\s+back)?", low):
+        return _parse_pronoun(m.group(1), memory)
+
     if m := re.match(r"(?:call|phone|ring)\s+(.+)", low):
         return _parse_call(m.group(1))
 
     if m := re.match(r"(?:message|text|sms)\s+(.+)", low):
-        return _parse_message(m.group(1))
+        return _parse_message(m.group(1), memory)
 
     # --- reminders ---
     if m := re.match(r"remind me (?:to|about)\s+(.+)", low):
@@ -151,20 +189,36 @@ def _parse_call(rest: str) -> Result:
     return Say(f"No contact matching “{' '.join(words)}”.")
 
 
-def _parse_message(rest: str) -> Result:
+def _parse_message(rest: str, memory: SessionMemory) -> Result:
     words, sim, app = _split_channel(rest.split())
     matches, body_words = contacts.resolve(words)
-    args = {"channel": app or "sms", "sim": sim}
     body = " ".join(body_words).strip(" ,:")
     if len(matches) == 1:
-        args["contact"] = matches[0]
+        contact = matches[0]
+        channel = app or memory.channel_prefs.get(contact.name, "sms")
+        args = {"contact": contact, "channel": channel, "sim": sim}
         if body:
             args["body"] = body
             return ToolCall("send_message", args)
         return Clarify("What should it say?", Pending("send_message", args, "body"))
     if len(matches) > 1:
+        # channel resolved once the contact is picked (PRD §11)
+        args = {"channel": app, "sim": sim}
         if body:
             args["body"] = body
-        missing = "contact"
-        return Clarify("Which one?", Pending("send_message", args, missing, matches), matches)
+        return Clarify("Which one?", Pending("send_message", args, "contact", matches), matches)
     return Say(f"No contact matching “{' '.join(words)}”.")
+
+
+def _parse_pronoun(verb: str, memory: SessionMemory) -> Result:
+    """'call him back' / 'message her back' — resolves via session memory
+    (PRD §13): the most recent inbound contact, falling back to the most
+    recent contact interacted with."""
+    contact = memory.last_inbound_contact or memory.last_contact
+    if contact is None:
+        return Say("Not sure who you mean — no recent contact.")
+    if verb == "call":
+        return ToolCall("make_call", {"contact": contact, "sim": None})
+    channel = memory.channel_prefs.get(contact.name, "sms")
+    args = {"contact": contact, "channel": channel, "sim": None}
+    return Clarify("What should it say?", Pending("send_message", args, "body"))

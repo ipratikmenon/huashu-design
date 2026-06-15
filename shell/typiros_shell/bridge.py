@@ -30,15 +30,18 @@ class Bridge:
             sim = args.get("sim") or self.memory.last_sim
             self.memory.last_sim = sim
             self.memory.last_contact = args["contact"]
-            return self.telephony.make_call(args["contact"], sim)
+            result = self.telephony.make_call(args["contact"], sim)
+            self.memory.last_action = ("make_call", {**args, "sim": sim})
+            return result
         if tool == "end_call":
             return self.telephony.end_call()
         if tool == "send_message":
             sim = args.get("sim") or self.memory.last_sim
+            channel = args.get("channel") or "sms"
             self.memory.last_contact = args["contact"]
-            return self.telephony.send_message(
-                args["contact"], args.get("channel", "sms"), sim, args["body"]
-            )
+            result = self.telephony.send_message(args["contact"], channel, sim, args["body"])
+            self.memory.last_action = ("send_message", {**args, "sim": sim, "channel": channel})
+            return result
         if tool == "set_setting":
             return self.device.set_setting(args["key"], args["value"])
         if tool == "set_alarm":
@@ -49,7 +52,27 @@ class Bridge:
             return self.productivity.set_timer(args["duration"])
         if tool == "show_missed":
             return self.queue.digest()
+        if tool == "_correct":
+            return self._apply_correction(args["value"])
         raise ValueError(f"unknown tool {tool!r}")
+
+    def _apply_correction(self, value: str) -> str:
+        """'no, secondary' / 'whatsapp' — redo the last action with a new
+        sim or channel, and remember the preference (PRD §11)."""
+        if self.memory.last_action is None:
+            raise RuntimeError("nothing to correct yet")
+        tool, args = self.memory.last_action
+
+        if value in ("primary", "secondary"):
+            if tool == "make_call" and self.telephony.active_call:
+                self.telephony.end_call()
+            return self._route(tool, {**args, "sim": value.title()})
+
+        if tool == "send_message":
+            self.memory.channel_prefs[args["contact"].name] = value
+            return self._route("send_message", {**args, "channel": value})
+
+        raise RuntimeError(f"can't switch that to {value}")
 
     def strips(self) -> list[str]:
         """Persistent context strips (PRD §9) — max 3."""
@@ -65,4 +88,6 @@ def _translate(tool: str, exc: Exception) -> str:
         return f"Couldn't send it — {detail}."
     if tool == "set_setting":
         return f"Couldn't change that — {detail}."
+    if tool == "_correct":
+        return f"Nothing to change — {detail}."
     return f"That didn't work — {detail}."

@@ -18,5 +18,10 @@ class Pending:
 @dataclass
 class SessionMemory:
     last_contact: Contact | None = None
+    last_inbound_contact: Contact | None = None
     last_sim: str = "Primary"
+    last_action: tuple[str, dict] | None = None   # (tool, args) for "no, X" corrections (PRD §11)
+    channel_prefs: dict[str, str] = field(default_factory=dict)  # contact name -> channel
+    macros: dict[str, list[str]] = field(default_factory=dict)   # name -> subcommands (PRD §19.3)
     pending: Pending | None = None
+    last_raw: str = ""

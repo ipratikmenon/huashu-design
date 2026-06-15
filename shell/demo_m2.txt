@@ -1,0 +1,19 @@
+call lena
+no, secondary
+end call
+message lena dinner at 8
+whatsapp
+message lena got it
+/sim call philip sharma:
+call him back
+end call
+/sim sms philip d'souza: running 10 late
+message him back
+on my way
+when i type gm, turn off dnd and what did i miss
+gm
+/again
+turn on bluetooth
+/again
+nonsense gibberish
+/quit

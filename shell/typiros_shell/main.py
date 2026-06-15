@@ -7,11 +7,16 @@ for a TUI without touching intent/bridge/backends.
 
 import sys
 
-from . import intent
+try:
+    import readline  # noqa: F401 — gives ↑ history recall/edit in interactive shells (PRD §19.3)
+except ImportError:
+    pass
+
+from . import contacts, intent
 from .bridge import Bridge
 from .contacts import Contact
-from .intent import Clarify, Quit, Say, ToolCall
-from .memory import Pending, SessionMemory
+from .intent import Clarify, Correction, MacroDefine, Quit, Say, ToolCall
+from .memory import SessionMemory
 from .notifications import QuietQueue
 
 
@@ -26,15 +31,29 @@ class Shell:
 
     def handle(self, raw: str) -> str | None:
         """Returns response text, or None to quit."""
-        if raw.startswith("/sim "):           # dev-only: simulate inbound event
-            return self._simulate(raw[5:])
+        text = raw.strip()
+        low = text.lower()
+
+        if low in ("/again", "/redo"):
+            if not self.memory.last_raw:
+                return "Nothing to redo yet."
+            return self.handle(self.memory.last_raw)
+
+        if text.startswith("/sim "):           # dev-only: simulate inbound event
+            return self._simulate(text[5:])
 
         if self.memory.pending:
-            resolved = self._fill_pending(raw)
+            resolved = self._fill_pending(text)
             if resolved is not None:
+                self.memory.last_raw = text
                 return resolved
 
-        result = intent.parse(raw)
+        if low in self.memory.macros:
+            self.memory.last_raw = text
+            return self._run_macro(low)
+
+        self.memory.last_raw = text
+        result = intent.parse(raw, self.memory)
         if isinstance(result, Quit):
             return None
         if isinstance(result, Say):
@@ -44,7 +63,29 @@ class Shell:
             return self._render_clarify(result)
         if isinstance(result, ToolCall):
             return self.bridge.dispatch(result.tool, result.args)
+        if isinstance(result, Correction):
+            return self.bridge.dispatch("_correct", {"value": result.value})
+        if isinstance(result, MacroDefine):
+            self.memory.macros[result.name] = result.commands
+            steps = "; ".join(result.commands)
+            return f"Got it — typing '{result.name}' will now: {steps}."
         return ""
+
+    # ----- macros (PRD §19.3) -----
+
+    def _run_macro(self, name: str) -> str:
+        lines: list[str] = []
+        for cmd in self.memory.macros[name]:
+            result = intent.parse(cmd, self.memory)
+            if isinstance(result, ToolCall):
+                lines.append(self.bridge.dispatch(result.tool, result.args))
+            elif isinstance(result, Correction):
+                lines.append(self.bridge.dispatch("_correct", {"value": result.value}))
+            elif isinstance(result, Clarify):
+                lines.append(result.question)
+            elif isinstance(result, Say) and result.text:
+                lines.append(result.text)
+        return "\n".join(lines)
 
     # ----- pending-slot filling (disambiguation chips, message body) -----
 
@@ -59,9 +100,12 @@ class Shell:
                 self.memory.pending = None
                 return None  # not a chip answer — fall through, parse as new command
             pending.args["contact"] = choice
-            if pending.tool == "send_message" and "body" not in pending.args:
-                pending.missing = "body"
-                return "What should it say?"
+            if pending.tool == "send_message":
+                if pending.args.get("channel") is None:
+                    pending.args["channel"] = self.memory.channel_prefs.get(choice.name, "sms")
+                if "body" not in pending.args:
+                    pending.missing = "body"
+                    return "What should it say?"
             self.memory.pending = None
             return self.bridge.dispatch(pending.tool, pending.args)
 
@@ -93,7 +137,16 @@ class Shell:
     def _simulate(self, spec: str) -> str:
         kind, _, rest = spec.partition(" ")
         source, _, preview = rest.partition(":")
-        self.queue.push(kind, source.strip().title(), preview.strip())
+        source, preview = source.strip(), preview.strip()
+        matches, _ = contacts.resolve(source.lower().split())
+        if len(matches) == 1:
+            self.memory.last_inbound_contact = matches[0]
+            label = matches[0].name
+        else:
+            label = source.title()
+        if kind == "call" and not preview:
+            preview = "missed call"
+        self.queue.push(kind, label, preview)
         return ""  # quiet by design — only the indicator changes (PRD §19.1)
 
     # ----- rendering -----
